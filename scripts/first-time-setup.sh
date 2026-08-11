@@ -196,21 +196,21 @@ require_manual_tool() {
 
 typeset -r CTAGS_HINT="Install universal-ctags: sudo apt install -y universal-ctags (Debian/Ubuntu), brew install universal-ctags (macOS), or sudo pacman -S ctags (Arch/CachyOS)."
 
-typeset -r TMUX_HINT="Install tmux: sudo apt install -y tmux (Debian/Ubuntu), brew install tmux (macOS), or sudo pacman -S tmux (Arch/CachyOS)."
+typeset -r HERDR_HINT="Install Herdr 0.7.5 and ensure the herdr command is on PATH."
 
-require_tmux_harness_source() {
+require_herdr_harness_source() {
     local candidates=(
-        "$REPO_DIR/../agent-toolkit/skills/tmux-harness"
-        "$HOME/Work/agent-toolkit/skills/tmux-harness"
+        "$REPO_DIR/../agent-toolkit/skills/herdr-harness"
+        "$HOME/Work/agent-toolkit/skills/herdr-harness"
     )
     local candidate
     for candidate in "${candidates[@]}"; do
         if [[ -f "$candidate/pyproject.toml" ]]; then
-            log_info "tmux-harness source: ${candidate:A}"
+            log_info "herdr-harness source: ${candidate:A}"
             return 0
         fi
     done
-    log_error "tmux-harness source not found (the dispatch transport package installed by 'just setup')"
+    log_error "herdr-harness source not found (the dispatch transport package installed by 'just setup')"
     print -r -- "       Clone agent-toolkit: git clone git@github.com:krazyuniks/agent-toolkit.git ~/Work/agent-toolkit"
     return 1
 }
@@ -260,8 +260,8 @@ log_step "Checking Woof workflow prerequisites..."
 require_manual_tool gh "Install GitHub CLI and authenticate with: gh auth login" || missing=1
 require_manual_tool claude "Install the Claude Code CLI expected by .woof/agents.toml." || missing=1
 require_manual_tool codex "Install the Codex CLI expected by .woof/agents.toml." || missing=1
-require_manual_tool tmux "${TMUX_HINT}" || missing=1
-require_tmux_harness_source || missing=1
+require_manual_tool herdr "${HERDR_HINT}" || missing=1
+require_herdr_harness_source || missing=1
 require_universal_ctags || missing=1
 
 if (( missing != 0 )); then

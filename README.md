@@ -90,7 +90,7 @@ The graph checks contract readiness after definition and before planning. Once `
 - Policy selects pull request or single-tree delivery, the verification command, producer and reviewer run profiles, minimum deterministic checks and minimum codebase documentation. These values activate capabilities on one engine path instead of creating separate workflow implementations.
 - A retained producer handles bounded fix rounds, and a fresh reviewer inspects every round. Deterministic checks run before review and again where the delivery profile requires them.
 - The engine checks staged paths and transaction manifests before the graph commits or publishes a change. JSON Lines (JSONL) events record state changes, dispatch activity, gate decisions and manifest verification.
-- Coding agents run through interactive harness profiles. The implemented path uses tmux; [ADR-012](docs/adr/012-interactive-harness-dispatch.md) defines the transport boundary and the planned retained herdr path. Headless one-shot reasoning commands are outside the delivery path.
+- Coding agents run through interactive harness profiles hosted by Herdr. [ADR-012](docs/adr/012-interactive-harness-dispatch.md) defines the transport boundary. Headless one-shot reasoning commands are outside the delivery path.
 
 The bundled brainstorm skill uses domain-driven design and ports and adapters as design methods. Those methods describe the design conversation, not the architecture of the Woof engine.
 
@@ -108,18 +108,18 @@ Woof loads the subset relevant to each graph node, and policy specifies the mini
 
 Woof trusts dispatched agents and does not sandbox them, restrict commands, limit writable paths or block network access. The controls before a change lands are deterministic checks, independent review, human gates, transaction manifests and commit or publish decisions made by the graph.
 
-`woof preflight` reports the runtime model and checks local prerequisites. Tmux provides retained interactive sessions for the current implementation, but it does not own workflow state.
+`woof preflight` reports the runtime model and checks local prerequisites. Herdr owns retained interactive sessions but not workflow state.
 
 Quality gates support two postures. Strict policy blocks on any failure. Baseline policy can record a command that was already failing before the work unit and report it without blocking; subtracting individual failures requires structured or machine-readable gate output.
 
 ## Status and current limits
 
-The core Python graph, the canonical `work_units[]` contract and interactive dispatch through tmux are implemented and tested. The same applies to warm producer and fresh reviewer rounds, pull request and single-tree delivery, merge coordination, manifests and audit records.
+The core Python graph and canonical `work_units[]` contract are implemented and tested. Task execution is enabled only through the retained Herdr transport; main carries no fallback transport package.
 
 The current limits are:
 
 - Configuration and state still live in the consumer repository under `.woof/`. [ADR-017](docs/adr/017-operator-home-config-and-state.md) defines the move to storage under the operator's home directory, but that work is not implemented.
-- Herdr-backed retained sessions and their end-to-end test fixture are open work. The current engine dispatches through tmux profiles.
+- The retained Herdr end-to-end fixture and current main integration must pass before delivery runs are enabled.
 - Pre-decomposed intake is implemented. Automatic enrichment and decomposition for every epic source remain incomplete.
 - Woof has not completed its planned proof runs in a disposable repository or against a guarded real deployment.
 - Some protections applied before publishing, dispatch failure classifications and operator liveness reporting remain in the backlog.

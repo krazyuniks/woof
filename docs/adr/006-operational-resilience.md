@@ -17,7 +17,7 @@ dispatch telemetry, runaway protection, baseline-aware quality gates, reviewer
 signal hygiene, and later deterministic conformance audits.
 
 The project is for expert backend operators. Woof may assume an opinionated local
-workstation, including tools such as tmux when they improve supervision. Those tools
+workstation, including Herdr when it improves supervision. Those tools
 must not become a second source of workflow truth.
 
 ## Decision
@@ -55,7 +55,7 @@ Woof adds operational resilience around the graph, not inside model reasoning lo
    contract-decision id, schema ref, or quality-gate id. Confidence is not a gate input.
    If a confidence field is added later, it is advisory metadata for evals and triage
    only; it must never suppress a blocker with plausible severe impact.
-6. tmux is allowed as an operator supervision and presentation layer for long-running
+6. Herdr is the operator supervision and presentation layer for long-running
    Woof sessions. It may host panes, monitors, logs, and child processes. It does not
    own graph state, choose successors, or mutate `.woof/` outside Woof commands.
 7. HEAD and branch drift are detected, not silently tolerated. Dispatch telemetry records

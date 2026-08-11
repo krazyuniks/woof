@@ -72,4 +72,4 @@ human-driven.
 - No silent repair: missing, malformed, or unsafe state opens a gate or fails preflight.
 - No commit outside declared work-unit scope: the transaction manifest is the commit-safety
   boundary.
-- tmux and other supervision surfaces never own workflow state or pick transitions.
+- Herdr supervision surfaces never own workflow state or pick transitions.

@@ -66,5 +66,5 @@ line-level style, this covers shape and intent.
   specialist because interactive design is a distinct loop. No proliferation of
   per-action skills.
 - **Opinionated expert workstation.** Woof may require expert-local tooling when it
-  materially improves supervision or correctness. tmux is allowed as a long-run
+  materially improves supervision or correctness. Herdr is the long-run
   monitor/supervisor but never owns workflow state or graph transitions.

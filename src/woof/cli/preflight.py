@@ -28,12 +28,6 @@ from woof.cli.dispatcher import (
     TRUSTED_RUNTIME_MODE,
     TRUSTED_RUNTIME_NOTE,
 )
-from woof.cli.harness_registry import (
-    HarnessError,
-    build_launch_argv,
-    get_profile,
-    resolve_harness_config,
-)
 from woof.cli.init import AGENTS_TEMPLATE, POLICY_TEMPLATE
 from woof.cli.main import (
     SCHEMAS,
@@ -544,14 +538,9 @@ def _check_dispatch_profile_slot(
         errors.append(f"run_profiles.{profile_name}.{role_name} must be a table")
 
     harness = slot_data.get("harness")
-    profile = None
     if not isinstance(harness, str) or not harness.strip():
         errors.append("harness is not declared")
-    else:
-        try:
-            profile = get_profile(harness)
-        except HarnessError as exc:
-            errors.append(str(exc))
+        harness = None
 
     model = slot_data.get("model")
     if model is not None and (not isinstance(model, str) or not model.strip()):
@@ -561,39 +550,17 @@ def _check_dispatch_profile_slot(
     if effort is not None and (not isinstance(effort, str) or not effort.strip()):
         errors.append("effort must be a non-empty string when declared")
 
-    resolved_model = model
-    resolved_effort = effort
-    if profile is not None:
-        command = profile.base[0] if profile.base else profile.name
-        if shutil.which(command) is None:
-            errors.append(f"{command} not found on PATH")
-        try:
-            resolved = resolve_harness_config(
-                profile.name,
-                model=model if isinstance(model, str) else None,
-                effort=effort if isinstance(effort, str) else None,
-            )
-            resolved_model = resolved.model
-            resolved_effort = resolved.effort
-            build_launch_argv(
-                resolved.harness,
-                model=resolved.model,
-                effort=resolved.effort,
-            )
-        except HarnessError as exc:
-            errors.append(str(exc))
-
     return PreflightFinding(
         id=f"policy.run_profile.{role_name}.route",
         label=label,
         ok=not errors,
         detail=(
-            f"[run_profiles.{profile_name}.{role_name}] resolves harness={profile.name}, "
-            f"model={resolved_model}, effort={resolved_effort}, runtime={TRUSTED_RUNTIME_MODE}"
-            if not errors and profile is not None
+            f"[run_profiles.{profile_name}.{role_name}] resolves harness={harness}, "
+            f"model={model}, effort={effort}, runtime={TRUSTED_RUNTIME_MODE}"
+            if not errors and harness is not None
             else "; ".join(errors)
         ),
-        required="harness plus registry-resolved model, effort, and runtime-mode disclosure",
+        required="harness plus model, effort, and runtime-mode disclosure",
         notes=[TRUSTED_RUNTIME_NOTE] if not errors else [],
     )
 
@@ -832,14 +799,8 @@ def _check_policy_run_profile_slot(profile_name: str, role: str, slot: object) -
         slot = {}
 
     harness = slot.get("harness")
-    profile = None
     if not isinstance(harness, str) or not harness.strip():
         errors.append(f"run_profiles.{profile_name}.{role}.harness must be declared")
-    else:
-        try:
-            profile = get_profile(harness)
-        except HarnessError as exc:
-            errors.append(str(exc))
 
     model = slot.get("model")
     if model is not None and (not isinstance(model, str) or not model.strip()):
@@ -849,31 +810,16 @@ def _check_policy_run_profile_slot(profile_name: str, role: str, slot: object) -
     if effort is not None and (not isinstance(effort, str) or not effort.strip()):
         errors.append(f"run_profiles.{profile_name}.{role}.effort must be a non-empty string")
 
-    resolved_model = model
-    resolved_effort = effort
-    if profile is not None:
-        try:
-            resolved = resolve_harness_config(
-                profile.name,
-                model=model if isinstance(model, str) else None,
-                effort=effort if isinstance(effort, str) else None,
-            )
-            resolved_model = resolved.model
-            resolved_effort = resolved.effort
-        except HarnessError as exc:
-            errors.append(str(exc))
-
     return PreflightFinding(
         id=f"policy.run_profile.{role}",
         label=f"repo policy {role} slot",
         ok=not errors,
         detail=(
-            f"profile={profile_name}, harness={profile.name if profile else harness}, "
-            f"model={resolved_model}, effort={resolved_effort}"
+            f"profile={profile_name}, harness={harness}, model={model}, effort={effort}"
             if not errors
             else "; ".join(errors)
         ),
-        required="harness plus registry-resolved model and effort",
+        required="harness plus model and effort",
     )
 
 
@@ -1464,11 +1410,7 @@ def _check_adapter_auth_markers(repo_root: Path) -> list[PreflightFinding]:
         harness = slot.get("harness")
         if not isinstance(harness, str) or not harness.strip():
             continue
-        try:
-            profile = get_profile(harness)
-        except HarnessError:
-            continue
-        adapter = profile.name
+        adapter = {"cld": "claude", "cod": "codex", "deepclaude": "deepseek"}.get(harness, harness)
         if adapter not in ADAPTER_AUTH_MARKERS or adapter in checked:
             continue
         checked.add(adapter)

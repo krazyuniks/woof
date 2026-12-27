@@ -1,8 +1,11 @@
 """Dispatch adapter boundary for Woof worker sessions.
 
-This module owns policy run-profile resolution, tmux harness launch argv
-construction, durable dispatch audit events, and structured result capture. The
-top-level CLI module only wires the ``woof dispatch`` command.
+This module owns policy run-profile resolution, durable dispatch audit events,
+and structured result capture. Live dispatch execution is retired: the harness
+registry and its tmux transport were removed in unit 0 of the one start
+command, so a real run records the retired failure and exits 1; ``--dry-run``
+still prints the resolved route. The top-level CLI module only wires the
+``woof dispatch`` command.
 """
 
 from __future__ import annotations
@@ -16,7 +19,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
 import tomllib
 import uuid
 from dataclasses import dataclass
@@ -24,11 +26,6 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from woof.cli.harness_registry import (
-    HarnessError,
-    build_launch_argv,
-    resolve_harness_config,
-)
 from woof.cli.policy import load_policy, policy_path
 from woof.graph.git import current_branch, git_env, head_sha
 from woof.lib.audit_config import load_audit_config
@@ -47,7 +44,7 @@ TRUSTED_RUNTIME_MODE = "trusted-local"
 MODEL_PROFILE_ENV = "WOOF_MODEL_PROFILE"
 NODE_GROUPS = frozenset({"discovery", "definition", "planning", "execution"})
 TRUSTED_RUNTIME_NOTE = (
-    "trusted-local runtime: Woof dispatches subscription CLIs through tmux_harness; "
+    "trusted-local runtime: Woof dispatch execution is retired with its tmux transport; "
     "commit safety is enforced through deterministic checks, reviewer critique, "
     "human gates, transaction manifests, and commit decisions"
 )
@@ -182,22 +179,14 @@ def _policy_route(repo_root: Path, requested_role: str, route_key: str | None) -
         raise DispatchConfigError(
             f"policy run profile {profile_name!r}.{slot_name}.effort must be a non-empty string"
         )
-    try:
-        resolved = resolve_harness_config(
-            harness,
-            model=model if isinstance(model, str) else None,
-            effort=effort if isinstance(effort, str) else None,
-        )
-    except HarnessError as exc:
-        raise DispatchConfigError(str(exc)) from exc
     return RoleRoute(
         requested_role=requested_role,
         config_role=slot_name,
-        adapter=resolved.harness,
+        adapter=harness,
         config={
-            "harness": resolved.harness,
-            "model": resolved.model,
-            "effort": resolved.effort,
+            "harness": harness,
+            "model": model if isinstance(model, str) else None,
+            "effort": effort if isinstance(effort, str) else None,
         },
         model_profile=profile_name,
         profile_role=slot_name,
@@ -433,46 +422,6 @@ def _structured_result(answer: str) -> dict[str, Any]:
     except json.JSONDecodeError:
         return {}
     return parsed if isinstance(parsed, dict) else {}
-
-
-def _tmux_capture_api():
-    try:
-        from tmux_harness import HarnessDispatchError, capture_argv
-    except ModuleNotFoundError:
-        candidates = [
-            Path(__file__).resolve().parents[4] / "agent-toolkit" / "skills" / "tmux-harness",
-            Path.home() / "Work" / "agent-toolkit" / "skills" / "tmux-harness",
-            Path("/home/ryan/Work/agent-toolkit/skills/tmux-harness"),
-        ]
-        for candidate in candidates:
-            if candidate.is_dir():
-                sys.path.insert(0, str(candidate))
-                from tmux_harness import HarnessDispatchError, capture_argv
-
-                break
-        else:
-            raise
-    return capture_argv, HarnessDispatchError
-
-
-def _tmux_warm_api():
-    try:
-        from tmux_harness import deliver_prompt_file, read_file_kickoff, tmux
-    except ModuleNotFoundError:
-        candidates = [
-            Path(__file__).resolve().parents[4] / "agent-toolkit" / "skills" / "tmux-harness",
-            Path.home() / "Work" / "agent-toolkit" / "skills" / "tmux-harness",
-            Path("/home/ryan/Work/agent-toolkit/skills/tmux-harness"),
-        ]
-        for candidate in candidates:
-            if candidate.is_dir():
-                sys.path.insert(0, str(candidate))
-                from tmux_harness import deliver_prompt_file, read_file_kickoff, tmux
-
-                break
-        else:
-            raise
-    return deliver_prompt_file, read_file_kickoff, tmux
 
 
 def _structured_usage(result: dict[str, Any]) -> dict[str, int]:
@@ -868,15 +817,10 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
     try:
         effort = _role_effort(route.adapter, route.config)
         mcp_names: list[str] = []
-        argv = build_launch_argv(
-            route.adapter,
-            model=route.config.get("model"),
-            effort=effort,
-        )
-        argv.extend(str(flag) for flag in route.config.get("flags") or [])
+        argv: list[str] = []
         artefacts_loaded = normalise_artefacts_loaded(repo_root, args.artefacts_loaded)
         artefact_bytes = artefacts_byte_count(repo_root, artefacts_loaded)
-    except (DispatchConfigError, HarnessError, ValueError) as exc:
+    except (DispatchConfigError, ValueError) as exc:
         sys.stderr.write(f"woof: {exc}\n")
         return 2
 
@@ -894,7 +838,7 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         if args.role == "reviewer" and work_unit_id and diff_hash is not None
         else None
     )
-    prompt_transport = "tmux_harness_prompt_file"
+    prompt_transport = "retired"
 
     if args.dry_run:
         payload = {
@@ -1126,203 +1070,15 @@ def cmd_dispatch(args: argparse.Namespace) -> int:
         spawned_event["effort"] = effort
     append_jsonl(dispatch_jsonl, spawned_event)
 
-    if args.session_mode == "warm-producer":
-        assert work_unit_id is not None
-        ended_at = datetime.now(UTC)
-        answer = ""
-        stderr = ""
-        reported_exit_code = 0
-        exit_type = "clean"
-        tmux_meta: dict[str, Any] = {}
-        session = _warm_session_name(run_id, work_unit_id, args.role)
-        result_path = epic_dir / "executor_result.json"
-        try:
-            deliver_prompt_file, read_file_kickoff, tmux = _tmux_warm_api()
-            reattached = tmux.has_session(session)
-            respawned = not reattached
-            if respawned:
-                tmux.launch_session(session, repo_root, argv)
-                tmux.wait_for_input_ready(
-                    session,
-                    readiness_timeout_s=DEFAULT_READINESS_SECONDS,
-                )
-            deliver_prompt_file(
-                session,
-                base.with_suffix(".prompt"),
-                read_file_kickoff(base.with_suffix(".prompt")),
-                prompt=None,
-            )
-            deadline = time.monotonic() + timeouts.wallclock_seconds
-            while time.monotonic() < deadline:
-                if _executor_result_ready(result_path, args.epic, work_unit_id):
-                    break
-                if not tmux.has_session(session):
-                    reported_exit_code = 1
-                    exit_type = "nonzero"
-                    stderr = (
-                        f"warm producer session {session!r} exited before writing "
-                        f"{_relpath(repo_root, result_path)}"
-                    )
-                    break
-                time.sleep(1.0)
-            else:
-                reported_exit_code = 124
-                exit_type = "wallclock_timeout"
-                stderr = (
-                    f"warm producer session {session!r} did not write "
-                    f"{_relpath(repo_root, result_path)} within {int(timeouts.wallclock_seconds)}s"
-                )
-            answer = tmux.capture_pane_tail(session, 80)
-            tmux_meta = {
-                "transport": f"tmux:{route.adapter}",
-                "harness": route.adapter,
-                "model": route.config.get("model"),
-                "effort": effort,
-                "session": session,
-                "reattached": reattached,
-                "respawned": respawned,
-            }
-        except Exception as exc:
-            stderr = str(exc)
-            reported_exit_code = 1
-            exit_type = "nonzero"
-        ended_at = datetime.now(UTC)
-        output_file.write_text(answer, encoding="utf-8")
-        stderr_file.write_text(stderr, encoding="utf-8")
-        output_bytes = len(answer.encode("utf-8"))
-        stderr_bytes = len(stderr.encode("utf-8"))
-        duration_ms = int((ended_at - started_at).total_seconds() * 1000)
-        returned: dict[str, Any] = {
-            "event": "subprocess_returned",
-            "at": iso_utc(ended_at),
-            "epic_id": args.epic,
-            "role": args.role,
-            "harness": route.adapter,
-            "adapter": route.adapter,
-            "pid": launcher_pid,
-            "exit_type": exit_type,
-            "exit_code": reported_exit_code,
-            "duration_ms": duration_ms,
-            "timed_out": exit_type == "wallclock_timeout",
-            "terminal_seen": reported_exit_code == 0,
-            "mcp": mcp_names,
-            "argv": event_argv,
-            "prompt_transport": prompt_transport,
-            "session_mode": args.session_mode,
-            "artefacts_loaded": artefacts_loaded,
-            "prompt_bytes": prompt_bytes,
-            "artefact_bytes": artefact_bytes,
-            "output_bytes": output_bytes,
-            "stderr_bytes": stderr_bytes,
-            **lineage_fields,
-        }
-        if route.config_role != args.role:
-            returned["config_role"] = route.config_role
-        if route.model_profile:
-            returned["model_profile"] = route.model_profile
-        if route.profile_role:
-            returned["profile_role"] = route.profile_role
-        if route.route_key:
-            returned["route_key"] = route.route_key
-        if args.work_unit:
-            returned["work_unit_id"] = args.work_unit
-        if route.config.get("model"):
-            returned["model"] = route.config["model"]
-        if effort:
-            returned["effort"] = effort
-        returned.update(_result_session_metadata({}, tmux_meta))
-        if "reattached" in tmux_meta:
-            returned["producer_session_reattached"] = bool(tmux_meta["reattached"])
-            returned["producer_session_respawned"] = bool(tmux_meta["respawned"])
-        append_jsonl(dispatch_jsonl, returned)
-
-        audit_paths = {
-            "prompt": _relpath(repo_root, base.with_suffix(".prompt")),
-            "output": _relpath(repo_root, output_file),
-            "stderr": _relpath(repo_root, stderr_file),
-            "meta": _relpath(repo_root, meta_file),
-        }
-        attempt_payload = {
-            "attempt_kind": "dispatch",
-            "audit_paths": audit_paths,
-            "ended_at": iso_utc(ended_at),
-            "epic_id": args.epic,
-            "exit_code": reported_exit_code,
-            "exit_type": exit_type,
-            "role": args.role,
-            "started_at": iso_utc(started_at),
-            "verdict": "",
-            "session_mode": args.session_mode,
-            **lineage_fields,
-        }
-        attempt_path = _write_attempt_file(epic_dir, attempt_id, attempt_payload)
-
-        meta = {
-            "harness": route.adapter,
-            "adapter": route.adapter,
-            "role": args.role,
-            "config_role": route.config_role,
-            "model_profile": route.model_profile,
-            "profile_role": route.profile_role,
-            "route_key": route.route_key,
-            "epic_id": args.epic,
-            "work_unit_id": args.work_unit,
-            "model": route.config.get("model"),
-            "effort": effort,
-            "mcp": mcp_names,
-            "flags": route.config.get("flags") or [],
-            "argv": event_argv,
-            "prompt_transport": prompt_transport,
-            "session_mode": args.session_mode,
-            "runtime_policy": trusted_runtime_policy(),
-            "artefacts_loaded": artefacts_loaded,
-            "pid": launcher_pid,
-            "started_at": iso_utc(started_at),
-            "ended_at": iso_utc(ended_at),
-            "duration_ms": duration_ms,
-            "exit_type": exit_type,
-            "exit_code": reported_exit_code,
-            "timed_out": exit_type == "wallclock_timeout",
-            "terminal_seen": reported_exit_code == 0,
-            "timeouts": timeouts.as_payload(),
-            "prompt_bytes": prompt_bytes,
-            "artefact_bytes": artefact_bytes,
-            "output_bytes": output_bytes,
-            "stderr_bytes": stderr_bytes,
-            "tokens": {},
-            "structured_result": {},
-            "tmux_harness": tmux_meta,
-            "attempt_path": _relpath(repo_root, attempt_path),
-            **lineage_fields,
-        }
-        meta.update(_result_session_metadata({}, tmux_meta))
-        if "reattached" in tmux_meta:
-            meta["producer_session_reattached"] = bool(tmux_meta["reattached"])
-            meta["producer_session_respawned"] = bool(tmux_meta["respawned"])
-        meta_file.write_text(json.dumps(meta, indent=2) + "\n", encoding="utf-8")
-        return reported_exit_code
-
     answer = ""
-    stderr = ""
+    stderr = (
+        "woof dispatch is retired: the harness registry and its tmux transport were removed "
+        "because the transport package no longer exists and nothing called dispatch. "
+        "Run this stage in a session started by hand and place its answer as the artefact."
+    )
     tmux_meta: dict[str, Any] = {}
-    exit_type = "clean"
-    reported_exit_code = 0
-    tmux_capture_argv, tmux_error = _tmux_capture_api()
-    launch_env = {key: value for key, value in os.environ.items() if key.startswith("WOOF_")}
-    launch_env["WOOF_REPO_ROOT"] = str(repo_root)
-    try:
-        answer, tmux_meta = tmux_capture_argv(
-            ["env", *(f"{key}={value}" for key, value in sorted(launch_env.items())), *argv],
-            prompt,
-            label=route.adapter,
-            model=route.config.get("model"),
-            effort=effort,
-            completion_timeout_s=int(timeouts.wallclock_seconds),
-        )
-    except tmux_error as exc:
-        stderr = str(exc)
-        exit_type = "nonzero"
-        reported_exit_code = 1
+    exit_type = "nonzero"
+    reported_exit_code = 1
 
     ended_at = datetime.now(UTC)
     head_after = head_sha(repo_root)

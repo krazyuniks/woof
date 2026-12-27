@@ -511,11 +511,9 @@ timeout_seconds = 30
         if finding["id"] == "policy.run_profile.producer.route"
     )
     assert "runtime=trusted-local" in producer_route["detail"]
-    assert producer_route["required"] == (
-        "harness plus registry-resolved model, effort, and runtime-mode disclosure"
-    )
+    assert producer_route["required"] == ("harness plus model, effort, and runtime-mode disclosure")
     assert producer_route["notes"] == [
-        "trusted-local runtime: Woof dispatches subscription CLIs through tmux_harness; "
+        "trusted-local runtime: Woof dispatch execution is retired with its tmux transport; "
         "commit safety is enforced through deterministic checks, reviewer critique, human gates, "
         "transaction manifests, and commit decisions"
     ]
@@ -941,7 +939,7 @@ def test_preflight_agents_template_matches_init_template() -> None:
     assert _agents_template() == f"Create .woof/agents.toml, for example:\n{AGENTS_TEMPLATE}"
 
 
-def test_preflight_resolves_missing_policy_effort_to_harness_default(
+def test_preflight_reports_missing_policy_effort_as_none_without_registry_default(
     tmp_path: Path, run_woof
 ) -> None:
     bin_dir = tmp_path / "bin"
@@ -988,7 +986,7 @@ repo = "example/project"
         if finding["id"] == "policy.run_profile.producer.route"
     )
     assert producer["ok"] is True
-    assert "effort=high" in producer["detail"]
+    assert "effort=None" in producer["detail"]
 
 
 def test_preflight_allows_missing_agents_toml(tmp_path: Path, run_woof) -> None:

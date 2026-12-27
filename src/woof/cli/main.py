@@ -32,7 +32,6 @@ import yaml
 
 from woof.checks.contract_refs import ContractRefUsageError, validate_contract_refs
 from woof.cli.dispatcher import NODE_GROUPS, cmd_dispatch, find_woof_root
-from woof.cli.harness_registry import supported_harnesses
 from woof.lib.audit_bundle import (
     AuditBundleError,
     NonPortableTranscriptError,
@@ -409,12 +408,12 @@ def main() -> int:
 
     dispatch = sub.add_parser(
         "dispatch",
-        help="dispatch a role through the configured tmux harness profile",
+        help="dispatch a role (execution retired with the tmux transport; --dry-run still resolves the route)",
     )
     dispatch.add_argument(
         "target",
         nargs="?",
-        choices=supported_harnesses(),
+        choices=("claude", "codex", "deepseek", "glm", "pi", "reasonix"),
         help="deprecated harness target; role routes resolve from .woof/policy.toml",
     )
     dispatch.add_argument("--role", required=True, help="dispatch role name")

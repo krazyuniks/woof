@@ -15,12 +15,6 @@ import yaml
 from woof.cli.dispatcher import (
     trusted_runtime_policy,
 )
-from woof.cli.harness_registry import (
-    HarnessError,
-    build_launch_argv,
-    get_profile,
-    resolve_harness_config,
-)
 from woof.cli.policy import load_policy, policy_path
 from woof.graph.dispositions import (
     critique_severity,
@@ -579,14 +573,8 @@ def _dispatch_route_summary(
         errors.append(f"run_profiles.{profile_name}.{role_name} must be a table")
 
     harness = slot_data.get("harness")
-    profile = None
     if not isinstance(harness, str) or not harness.strip():
         errors.append("harness is not declared")
-    else:
-        try:
-            profile = get_profile(harness)
-        except HarnessError as exc:
-            errors.append(str(exc))
 
     model = slot_data.get("model")
     if model is not None and (not isinstance(model, str) or not model.strip()):
@@ -595,24 +583,6 @@ def _dispatch_route_summary(
     effort = slot_data.get("effort")
     if effort is not None and (not isinstance(effort, str) or not effort.strip()):
         errors.append("effort must be a non-empty string when declared")
-    resolved_model = model
-    resolved_effort = effort
-    if profile is not None:
-        try:
-            resolved = resolve_harness_config(
-                profile.name,
-                model=model if isinstance(model, str) else None,
-                effort=effort if isinstance(effort, str) else None,
-            )
-            resolved_model = resolved.model
-            resolved_effort = resolved.effort
-            build_launch_argv(
-                resolved.harness,
-                model=resolved.model,
-                effort=resolved.effort,
-            )
-        except HarnessError as exc:
-            errors.append(str(exc))
 
     return {
         "ok": not errors,
@@ -620,13 +590,13 @@ def _dispatch_route_summary(
         "config_role": role_name,
         "model_profile": profile_name,
         "profile_role": role_name,
-        "adapter": profile.name if profile is not None else harness,
-        "model": resolved_model,
-        "effort": resolved_effort,
+        "adapter": harness,
+        "model": model,
+        "effort": effort,
         "mcp": [],
         "flags": [],
         "timeout_min": timeout_min,
-        "prompt_transport": "tmux_harness_prompt_file",
+        "prompt_transport": "retired",
         "runtime_policy": trusted_runtime_policy(),
         "errors": errors,
     }

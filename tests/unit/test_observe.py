@@ -300,7 +300,7 @@ def test_observe_all_json_reports_status_gate_timeline_and_audit(tmp_path: Path)
         "mcp": [],
         "flags": [],
         "timeout_min": 12,
-        "prompt_transport": "tmux_harness_prompt_file",
+        "prompt_transport": "retired",
         "runtime_policy": payload["runtime_policy"],
         "errors": [],
     }
